@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Infinity Auriga
 // @namespace    infinity-auriga
-// @version      1.10.1
+// @version      1.10.2
 // @description  Make Auriga Great Again - enhanced grades UI for EPITA
 // @author       KazeTachinuu & contributors
 // @match        https://auriga.epita.fr/*
@@ -590,6 +590,11 @@
 		const failRate = 1 - parsed.length / rawLines.length;
 		if (failRate > .5) throw new Error(`API format changed: ${Math.round(failRate * 100)}% of ${endpoint} lines failed to parse (${parsed.length}/${rawLines.length} succeeded). Check schema.js column indices against a fresh capture.`);
 	}
+	/** An exam Auriga lists before its mark is published (mark "" or null) — valid, just not graded yet. */
+	function isUngradedLine(line) {
+		const mark = line[GRADES.mark];
+		return mark === "" || mark == null;
+	}
 	/**
 	* Parse a raw grade line into a named object.
 	*
@@ -725,7 +730,7 @@
 		const [rawGrades, synthesisEntries, componentTypes] = await Promise.all([
 			fetchAllSearchResults(config.grades.menuEntryId, config.grades.queryId).then((raw) => {
 				const entries = raw.map(parseGradeLine).filter(Boolean);
-				validateParseResults("grades", raw, entries);
+				validateParseResults("grades", raw.filter((l) => !isUngradedLine(l)), entries);
 				return entries;
 			}),
 			_cachedSynthesisEntries ? Promise.resolve(_cachedSynthesisEntries) : fetchAllSearchResults(config.synthesis.menuEntryId, config.synthesis.queryId).then((raw) => {
@@ -744,25 +749,22 @@
 			return parsed && parsed.year === year && parsed.semester === semester;
 		});
 		const nameLookup = buildNameLookup(synthesisEntries);
-		let gradesToBuild = filteredGrades;
-		if (filteredGrades.length === 0) {
-			const parents = /* @__PURE__ */ new Set();
-			const candidates = filteredSynthesis.filter((e) => {
-				const p = parseExamCode(e.examCode);
-				return p && p.path.length >= 2;
-			});
-			for (const e of candidates) {
-				const parts = e.examCode.split("_");
-				for (let i = 1; i < parts.length; i++) parents.add(parts.slice(0, i).join("_"));
-			}
-			gradesToBuild = candidates.filter((e) => !parents.has(e.examCode)).map((e) => ({
-				examCode: e.examCode,
-				mark: null,
-				coefficient: 100,
-				examType: null
-			}));
-		}
-		const marks = buildGradeTree(gradesToBuild, nameLookup, componentTypes);
+		const prefixes = (code) => code.split("_").map((_, i, parts) => parts.slice(0, i + 1).join("_"));
+		const graded = new Set(filteredGrades.flatMap((g) => prefixes(g.examCode)));
+		const gradedTracks = new Set(filteredGrades.map((g) => parseExamCode(g.examCode)?.track));
+		const gradedNames = new Set(filteredGrades.map((g) => nameLookup.get(g.examCode)?.name).filter(Boolean));
+		const candidates = filteredSynthesis.filter((e) => {
+			const p = parseExamCode(e.examCode);
+			return p && p.path.length >= 2 && (gradedTracks.size === 0 || gradedTracks.has(p.track));
+		});
+		const parents = new Set(candidates.flatMap((e) => prefixes(e.examCode).slice(0, -1)));
+		const skeleton = candidates.filter((e) => !parents.has(e.examCode) && !graded.has(e.examCode) && !gradedNames.has(e.name)).map((e) => ({
+			examCode: e.examCode,
+			mark: null,
+			coefficient: 100,
+			examType: null
+		}));
+		const marks = buildGradeTree([...filteredGrades, ...skeleton], nameLookup, componentTypes);
 		let classAverage = null;
 		const promoValues = filteredSynthesis.filter((e) => e.avgPreRatt != null).map((e) => parseFloat(e.avgPreRatt)).filter((v) => !isNaN(v) && v > 0);
 		if (promoValues.length > 0) classAverage = promoValues.reduce((s, v) => s + v, 0) / promoValues.length;
@@ -797,12 +799,12 @@
 						if (value !== null) pushUpdate(result, subject.id, "add", id, name, value);
 					} else if (prevMark.value !== value) {
 						let type = "update";
-						if (prevMark.value === void 0) type = "add";
-						else if (value === void 0) type = "remove";
+						if (prevMark.value == null) type = "add";
+						else if (value == null) type = "remove";
 						pushUpdate(result, subject.id, type, id, name, value, prevMark.value);
 					} else if (prevMark.classAverage !== classAverage) pushUpdate(result, subject.id, "average-update", id, name, classAverage, prevMark.classAverage);
 				}
-				for (const mark of prevSubject.marks) if (!subject.marks.find((m) => m.name === mark.name)) pushUpdate(result, subject.id, "remove", mark.id, mark.name, void 0, mark.value);
+				for (const mark of prevSubject.marks) if (mark.value != null && !subject.marks.find((m) => m.name === mark.name)) pushUpdate(result, subject.id, "remove", mark.id, mark.name, void 0, mark.value);
 			}
 		}
 		result = removeExpired(result).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -840,7 +842,7 @@
 	// package.json
 	var version;
 	var init_package = __esmMin((() => {
-		version = "1.10.1";
+		version = "1.10.2";
 	}));
 	// src/app.js
 	var app;
