@@ -1,6 +1,6 @@
 import { apiFetch, fetchAllSearchResults } from './api.js';
 import { buildNameLookup, buildGradeTree, parseExamCode } from './hierarchy.js';
-import { parseGradeLine, parseSynthesisLine, parsePedagogicalLine, validateParseResults, MENU_CODES } from './schema.js';
+import { parseGradeLine, parseSynthesisLine, parsePedagogicalLine, validateParseResults, isUngradedLine, MENU_CODES } from './schema.js';
 
 let _menuConfig = null;
 
@@ -120,7 +120,7 @@ export async function getMarks(filters) {
         fetchAllSearchResults(config.grades.menuEntryId, config.grades.queryId)
             .then(raw => {
                 const entries = raw.map(parseGradeLine).filter(Boolean);
-                validateParseResults('grades', raw, entries);
+                validateParseResults('grades', raw.filter(l => !isUngradedLine(l)), entries);
                 return entries;
             }),
         _cachedSynthesisEntries
@@ -146,24 +146,23 @@ export async function getMarks(filters) {
 
     const nameLookup = buildNameLookup(synthesisEntries);
 
-    // When no grades exist, build skeleton from synthesis leaf entries
-    let gradesToBuild = filteredGrades;
-    if (filteredGrades.length === 0) {
-        const parents = new Set();
-        const candidates = filteredSynthesis.filter(e => {
-            const p = parseExamCode(e.examCode);
-            return p && p.path.length >= 2;
-        });
-        for (const e of candidates) {
-            const parts = e.examCode.split('_');
-            for (let i = 1; i < parts.length; i++) {
-                parents.add(parts.slice(0, i).join('_'));
-            }
-        }
-        gradesToBuild = candidates
-            .filter(e => !parents.has(e.examCode))
-            .map(e => ({ examCode: e.examCode, mark: null, coefficient: 100, examType: null }));
-    }
+    // Skeleton: synthesis leaves with no published grade yet, shown as empty (null) marks
+    // so registered-but-ungraded subjects still appear.
+    const prefixes = code => code.split('_').map((_, i, parts) => parts.slice(0, i + 1).join('_'));
+    const graded = new Set(filteredGrades.flatMap(g => prefixes(g.examCode)));
+    const gradedTracks = new Set(filteredGrades.map(g => parseExamCode(g.examCode)?.track));
+    // Auriga sometimes files a grade under a different code than its structure row
+    // (e.g. AEE_EAE3_EX vs AEE7_EAE3) — same caption means same course, skip the duplicate.
+    const gradedNames = new Set(filteredGrades.map(g => nameLookup.get(g.examCode)?.name).filter(Boolean));
+    const candidates = filteredSynthesis.filter(e => {
+        const p = parseExamCode(e.examCode);
+        return p && p.path.length >= 2 && (gradedTracks.size === 0 || gradedTracks.has(p.track));
+    });
+    const parents = new Set(candidates.flatMap(e => prefixes(e.examCode).slice(0, -1)));
+    const skeleton = candidates
+        .filter(e => !parents.has(e.examCode) && !graded.has(e.examCode) && !gradedNames.has(e.name))
+        .map(e => ({ examCode: e.examCode, mark: null, coefficient: 100, examType: null }));
+    const gradesToBuild = [...filteredGrades, ...skeleton];
 
     const marks = buildGradeTree(gradesToBuild, nameLookup, componentTypes);
 

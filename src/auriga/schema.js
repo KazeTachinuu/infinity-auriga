@@ -61,6 +61,12 @@ export function validateParseResults(endpoint, rawLines, parsed) {
 
 // --- Line parsers ---------------------------------------------------------------
 
+/** An exam Auriga lists before its mark is published (mark "" or null) — valid, just not graded yet. */
+export function isUngradedLine(line) {
+    const mark = line[GRADES.mark];
+    return mark === '' || mark == null;
+}
+
 /**
  * Parse a raw grade line into a named object.
  *

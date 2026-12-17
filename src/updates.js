@@ -37,8 +37,9 @@ export function getUpdates(filters, marks) {
                     }
                 } else if (prevMark.value !== value) {
                     let type = 'update';
-                    if (prevMark.value === undefined) type = 'add';
-                    else if (value === undefined) type = 'remove';
+                    // null = listed but not graded yet (skeleton), same as absent
+                    if (prevMark.value == null) type = 'add';
+                    else if (value == null) type = 'remove';
                     pushUpdate(result, subject.id, type, id, name, value, prevMark.value);
                 } else if (prevMark.classAverage !== classAverage) {
                     pushUpdate(result, subject.id, 'average-update', id, name, classAverage, prevMark.classAverage);
@@ -46,7 +47,7 @@ export function getUpdates(filters, marks) {
             }
 
             for (const mark of prevSubject.marks) {
-                if (!subject.marks.find(m => m.name === mark.name)) {
+                if (mark.value != null && !subject.marks.find(m => m.name === mark.name)) {
                     pushUpdate(result, subject.id, 'remove', mark.id, mark.name, undefined, mark.value);
                 }
             }

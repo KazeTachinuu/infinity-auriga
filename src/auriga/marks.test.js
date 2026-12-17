@@ -14,7 +14,7 @@ const synthesisLines = [
     [1, null, '2324_I_INF_FISE_S03_MA_ALG', { fr: 'Algèbre' }, null],      // older than S03 of 23/24
 ];
 
-function stubAuriga() {
+function stubAuriga(gradeLines = []) {
     const posted = [];
     vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
         let body;
@@ -30,7 +30,7 @@ function stubAuriga() {
             ] } } } };
         } else {
             posted.push(JSON.parse(opts.body));
-            body = { totalPages: 1, content: { lines: synthesisLines } };
+            body = { totalPages: 1, content: { lines: url.includes('/1036/') ? gradeLines : synthesisLines } };
         }
         return { ok: true, status: 200, text: async () => JSON.stringify(body) };
     }));
@@ -52,5 +52,42 @@ describe('getMarksFilters', () => {
         ]);
         expect(semester.values.map(v => v.value)).toEqual(['S09_2627', 'S08_2526', 'S03_2324', 'S04_2223']);
         vi.unstubAllGlobals();
+    });
+});
+
+describe('getMarks', () => {
+    async function load(gradeLines) {
+        vi.resetModules();
+        stubAuriga(gradeLines);
+        const { setAccessToken } = await import('./api.js');
+        const { getMarks } = await import('./marks.js');
+        setAccessToken('t');
+        return getMarks;
+    }
+
+    it('shows registered subjects without grades next to graded ones', async () => {
+        const getMarks = await load([[1, '14', 100, '2627_I_INF_FISA_S09_AG_SPNE_EX', null]]);
+        synthesisLines.push([1, null, '2627_I_INF_FISA_S09_AG_SPNE', { fr: 'Négocier' }, null]);
+        try {
+            const { marks } = await getMarks({ semester: 'S09_2627' });
+            const subjects = marks.flatMap(m => m.subjects.map(s => [s.id, s.marks.map(k => k.value)]));
+            expect(subjects).toEqual(expect.arrayContaining([['AG_SPNE', [14]], ['AG_RSE', [null]]]));
+        } finally {
+            synthesisLines.pop();
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('does not report a format change when most exams are not graded yet', async () => {
+        const getMarks = await load([
+            [1, '14', 100, '2627_I_INF_FISA_S09_AG_RSE_EX', null],
+            [2, '', 100, '2627_I_INF_FISA_S09_AG_RSE_PRJ', null],
+            [3, '', 100, '2627_I_INF_FISA_S09_AG_RSE_EXO', null],
+        ]);
+        try {
+            await expect(getMarks({ semester: 'S09_2627' })).resolves.toBeTruthy();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });
