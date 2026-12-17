@@ -12,7 +12,8 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "vite": "^8.0.0",
-    "vitest": "^4.1.1"
+    "esbuild": "^0.28.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }
