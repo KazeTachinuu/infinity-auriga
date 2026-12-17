@@ -11,3 +11,6 @@ tools/*.json
 tools/capture/
 tools/capture2/
 dist-userscript/favicon.ico
+
+# Local browser captures (may contain private grades)
+.playwright-mcp/

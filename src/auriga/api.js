@@ -54,6 +54,10 @@ export async function apiFetch(path, options = {}, _retried = false) {
 export async function fetchAllSearchResults(menuEntryId, queryId) {
     const queryDef = await apiFetch(`/menuEntries/${menuEntryId}/query/${queryId}`);
     const body = queryDef.queryDefinition;
+    // Parameterized conditions are Auriga's user-facing year picker (synthesis defaults to e.g. "2526"),
+    // which hides every other academic year — drop them so all years come back.
+    const global = body.searchResultGlobal?.filters;
+    if (global?.conditions) global.conditions = global.conditions.filter(c => !c.isParameterized);
 
     let allLines = [];
     let page = 1;

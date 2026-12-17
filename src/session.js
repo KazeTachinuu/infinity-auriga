@@ -4,6 +4,7 @@ import { getUpdates } from './updates.js';
 import { loadCoefficients, applyCoefficients, generateTemplate } from './coefficients/index.js';
 
 const FILTERS_KEY = 'auriga_filters';
+const NEWEST_KEY = 'auriga_newest_semester';
 
 /** Detect track (e.g. "FISA") from grade codes. */
 function detectTrack(marks) {
@@ -48,12 +49,15 @@ export async function loadSession(status) {
     status?.step('Récupération des filtres...');
     const filters = await getMarksFilters();
 
-    const saved = localStorage.getItem(FILTERS_KEY);
-    const filtersValues = saved
-        ? JSON.parse(saved)
-        : filters[0]?.values.length > 0
-            ? { semester: filters[0].values[0].value }
-            : {};
+    const values = filters[0]?.values ?? [];
+    const newest = values[0]?.value;
+    const saved = JSON.parse(localStorage.getItem(FILTERS_KEY) || 'null');
+    // A semester that appeared since the last visit wins over the old saved choice (once)
+    const newSemester = newest && localStorage.getItem(NEWEST_KEY) !== newest;
+    if (newest) localStorage.setItem(NEWEST_KEY, newest);
+    const filtersValues = saved && !newSemester && values.some(v => v.value === saved.semester)
+        ? saved
+        : newest ? { semester: newest } : {};
 
     return { name, filters, filtersValues };
 }

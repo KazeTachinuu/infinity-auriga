@@ -82,7 +82,8 @@ export async function getMarksFilters() {
     const semesters = new Map();
     for (const entry of entries) {
         const parsed = parseExamCode(entry.examCode);
-        if (!parsed) continue;
+        // Same depth getMarks needs for a skeleton: skips past years that only keep a bare semester row
+        if (!parsed || parsed.path.length < 2) continue;
 
         const key = `${parsed.semester}_${parsed.year}`;
         if (!semesters.has(key)) {
@@ -99,7 +100,11 @@ export async function getMarksFilters() {
     return [{
         id: 'semester',
         name: 'Semestre',
-        values: Array.from(semesters.values()).sort((a, b) => b.value.localeCompare(a.value)),
+        // Newest first: by academic year, then semester (values look like "S09_2627")
+        values: Array.from(semesters.values()).sort((a, b) => {
+            const [sa, ya] = a.value.split('_'), [sb, yb] = b.value.split('_');
+            return yb.localeCompare(ya) || sb.localeCompare(sa);
+        }),
     }];
 }
 
